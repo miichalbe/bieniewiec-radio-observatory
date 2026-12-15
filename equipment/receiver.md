@@ -25,10 +25,3 @@ USB detection and tuner identification were confirmed with `lsusb` and `rtl_test
 | Audio mode / bandwidth | USB / 3 kHz |
 
 The audio filter does not define the bandwidth of the displayed RF spectrum.
-
-## Other available equipment
-
-- Yaesu FT-450D HF transceiver and SCU-17 USB interface: available, not used in the experiments recorded here.
-- Diamond X-200 on a roughly 6 m mast: not used; the condition of the antenna/feed line is uncertain.
-
-No simultaneous transmission is permitted from the nearby transceiver during these receive-only experiments.
