@@ -1,0 +1,12 @@
+[Unit]
+Description=Bieniewiec Radio Observatory radiometer
+
+[Service]
+ExecStart=%h/.venvs/bro/bin/python %h/BRO/scripts/monitor.py
+Restart=on-failure
+RestartSec=10
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=OMP_NUM_THREADS=1
+
+[Install]
+WantedBy=default.target
