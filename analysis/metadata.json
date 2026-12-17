@@ -1,0 +1,28 @@
+{
+  "acquisition_version": "1.1",
+  "tuner_center_hz": 49850000,
+  "analysis_center_hz": 49550000,
+  "analysis_range_hz": {
+    "lower_inclusive": 49400000,
+    "upper_exclusive": 49700000
+  },
+  "first_bin_center_hz": 49400000,
+  "last_bin_center_hz": 49699000,
+  "bin_spacing_hz": 1000,
+  "bin_count": 300,
+  "sample_rate_hz": 2048000,
+  "fft_size": 2048,
+  "warmup_seconds": 2400,
+  "masked_bin_centers_hz": [
+    49593000,
+    49594000,
+    49595000
+  ],
+  "mask_reason": "Suspected receiver spur at tuner center minus sample rate / 8; unconfirmed.",
+  "unmasked_feature_hz": 49542000,
+  "quality_flags": [
+    "dropped_blocks",
+    "adc_rail_count"
+  ],
+  "raw_data_modified": false
+}
