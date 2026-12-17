@@ -12,23 +12,25 @@ import signal
 import subprocess
 import time
 import uuid
+import queue
+import threading
 
 import numpy as np
 
-VERSION = '1.0.0'
-CENTER = 49_550_000
+VERSION = '1.1.0'
+CENTER = 49_850_000
 RATE = 2_048_000
 FFT = 2048
 GAIN = 20.7
 INTERVAL = 10
 BLOCK = 256 * FFT
-OFFSETS = np.arange(-150, 150)
-OFFSETS = OFFSETS[OFFSETS != 0]  # Exclude the zero-IF channel.
+OFFSETS = np.arange(-450, -150)  # 49.400–49.699 MHz
 FREQ = CENTER + OFFSETS * (RATE // FFT)
 WINDOW = np.hanning(FFT).astype(np.float32)
 NORM = FFT * np.sum(WINDOW ** 2)
 UTC = dt.timezone.utc
 STOP = False
+QUEUE_SIZE = 32
 
 
 def utc_now():
@@ -100,39 +102,109 @@ def telemetry():
     return json.dumps(temps, separators=(',', ':')), os.getloadavg()[0], ntp or 'unknown'
 
 
+class AsyncIQ:
+    """Copy callback buffers into a bounded FIFO; count application drops."""
+    def __init__(self, sdr):
+        self.sdr = sdr
+        self.queue = queue.Queue(QUEUE_SIZE)
+        self.dropped = 0
+        self.error = None
+        self.closing = threading.Event()
+        self.thread = threading.Thread(target=self.run, daemon=True)
+
+    def callback(self, raw, context=None):
+        if self.closing.is_set() or STOP:
+            self.sdr.cancel_read_async()
+            return
+        stamp = utc_now()
+        tick = time.monotonic()
+        try:
+            self.queue.put_nowait((bytes(raw), stamp, tick, self.dropped))
+        except queue.Full:
+            self.dropped += 1
+
+    def run(self):
+        try:
+            self.sdr.read_bytes_async(self.callback, num_bytes=2 * BLOCK,
+                                      context=None)
+        except Exception as exc:
+            self.error = exc
+
+    def close(self):
+        self.closing.set()
+        if self.thread.is_alive():
+            self.sdr.cancel_read_async()
+            self.thread.join(timeout=10)
+        if self.thread.is_alive():
+            # Never close a device while its native read is still active.
+            logging.critical('Async reader failed to stop; terminating process')
+            os._exit(1)
+
+
+class Accumulator:
+    def __init__(self):
+        self.total = np.zeros(len(FREQ))
+        self.squares = self.total.copy()
+        self.maximum = self.total.copy()
+        self.count = self.rails = 0
+
+    def add(self, p, rails):
+        self.total += p.sum(axis=0, dtype=np.float64)
+        self.squares += np.square(p).sum(axis=0, dtype=np.float64)
+        self.maximum = np.maximum(self.maximum, p.max(axis=0))
+        self.count += len(p)
+        self.rails += rails
+
+    def values(self):
+        mean = self.total / self.count
+        std = np.sqrt(np.maximum(self.squares / self.count - mean**2, 0))
+        return np.concatenate((mean, std, self.maximum))
+
+
 def observe(root, sdr, session):
     header = ['start_utc', 'end_utc', 'session', 'elapsed_s', 'fft_count',
-              'iq_samples', 'adc_rail_count', 'coverage_ratio']
-    header += [f'mean_{f}_rel' for f in FREQ]
-    header += [f'std_{f}_rel' for f in FREQ]
+              'iq_samples', 'adc_rail_count', 'coverage_ratio', 'dropped_blocks',
+              'dropped_blocks_total', 'queue_depth']
+    for stat in ('mean', 'std', 'max'):
+        header += [f'{stat}_{f}_rel' for f in FREQ]
     data = DailyCSV(root / 'spectrum', header)
     health = DailyCSV(root / 'telemetry', ['utc', 'session', 'thermal_zones_c', 'load_1m', 'ntp_sync'])
-    total = np.zeros(len(FREQ)); squares = total.copy()
-    count = rails = 0
-    start = utc_now(); tick = time.monotonic(); last_health = -float('inf')
+    reader = AsyncIQ(sdr)
+    acc = Accumulator()
+    last_health = -float('inf')
+    start = tick = None
+    previous_drops = 0
+    reader.thread.start()
     try:
         while not STOP:
-            p, clipped = spectra(sdr.read_bytes(2 * BLOCK))
-            total += p.sum(axis=0, dtype=np.float64)
-            squares += np.square(p).sum(axis=0, dtype=np.float64)
-            count += len(p); rails += clipped
-            now = time.monotonic()
+            try:
+                raw, end, now, drops = reader.queue.get(timeout=1)
+            except queue.Empty:
+                if not reader.thread.is_alive():
+                    raise IOError('Async reader stopped') from reader.error
+                continue
+            if start is None:
+                # First callback establishes a boundary; discard its samples.
+                start, tick, previous_drops = end, now, drops
+                continue
+            p, clipped = spectra(raw)
+            acc.add(p, clipped)
             elapsed = now - tick
-            if elapsed >= INTERVAL or STOP:
-                end = utc_now()
-                mean = total / count
-                std = np.sqrt(np.maximum(squares / count - mean**2, 0))
-                samples = count * FFT
+            if elapsed >= INTERVAL:
+                samples = acc.count * FFT
                 data.write(start, [start.isoformat(), end.isoformat(), session,
-                                  f'{elapsed:.6f}', count, samples, rails,
-                                  f'{samples / (RATE * elapsed):.6f}'] +
-                           [f'{v:.8e}' for v in np.concatenate((mean, std))])
+                                  f'{elapsed:.6f}', acc.count, samples, acc.rails,
+                                  f'{samples / (RATE * elapsed):.6f}',
+                                  drops - previous_drops, drops, reader.queue.qsize()] +
+                           [f'{v:.8e}' for v in acc.values()])
                 if now - last_health >= 60:
                     health.write(end, [end.isoformat(), session, *telemetry()])
                     last_health = now
-                total.fill(0); squares.fill(0); count = rails = 0
-                start = end; tick = now
+                acc = Accumulator()
+                start, tick, previous_drops = end, now, drops
     finally:
+        reader.close()
+        logging.info('Session %s application dropped blocks: %d', session, reader.dropped)
         data.close(); health.close()
 
 
@@ -174,6 +246,7 @@ def main():
                             gain_db=float(sdr.gain), device_index=args.device_index,
                             fft=FFT, window='symmetric Hann', interval_s=INTERVAL,
                             frequencies_hz=FREQ.tolist(), units='relative linear power per FFT bin',
+                            read_mode='async FIFO', queue_capacity_blocks=QUEUE_SIZE,
                             antenna='approx. 17 m outdoor wire, E-W, approx. 3 m AGL',
                             site='Bieniewiec, Poland', numpy_version=np.__version__,
                             calibration='none', audio=False)
@@ -182,7 +255,6 @@ def main():
             (root / 'sessions' / f'{session}.json').write_text(json.dumps(metadata, indent=2) + '\n')
             logging.info('Session %s started', session)
             # Discard initial buffered samples; no claim of thermal stabilization.
-            sdr.read_bytes(2 * BLOCK)
             observe(root, sdr, session)
         except Exception:
             logging.exception('Session %s failed; retry in 10 seconds', session)
