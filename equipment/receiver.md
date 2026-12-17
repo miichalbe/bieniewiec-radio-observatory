@@ -1,27 +1,7 @@
-# Receivers and acquisition
+# Receiver
 
-## Active setup — 15 December 2026
+RTL-SDR Blog V4 (R828D), H20 computer, Ubuntu 26.04.1 LTS.
 
-- Receiver: RTL-SDR Blog V4 (RTL2832U / Rafael Micro R828D).
-- Host: H20 computer, Ubuntu 26.04.1 LTS.
-- Interactive software: SDR++ v1.3.2, build dated 18 November 2026.
-- Automated logging: `rtl_power` from the installed RTL-SDR tools.
+Initial HF observations used SDR++ and rtl_power. The continuous monitoring configuration is documented in [BRO Radiometer](../software/bro-radiometer/).
 
-USB detection and tuner identification were confirmed with `lsusb` and `rtl_test -t`. The latter detected the Blog V4 and R828D; its E4000-specific test was not applicable. HF reception was subsequently verified in SDR++ by observing broadcast signals around 7.415 MHz.
-
-## SDR++ configuration used in BRO-001
-
-| Setting | Value |
-|---|---|
-| Centre frequency | 20.100 MHz |
-| Sample rate | 2.4 MS/s |
-| Tuner gain | 20.7 dB |
-| RTL AGC / tuner AGC | Off |
-| Direct sampling | Disabled |
-| Bias tee | Off |
-| Offset tuning | Off |
-| IQ correction | On |
-| PPM correction | 0 (not independently measured) |
-| Audio mode / bandwidth | USB / 3 kHz |
-
-The audio filter does not define the bandwidth of the displayed RF spectrum.
+On 17 December 2026, all three software unit tests passed on H20 (Python 3.14.4, NumPy 2.3.5, pyrtlsdr 0.5.2). Receiver detection and availability of 20.7 dB gain were confirmed. Continuous acquisition has not yet been verified.
