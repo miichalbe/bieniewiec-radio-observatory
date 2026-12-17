@@ -25,3 +25,5 @@ systemctl --user enable --now bro.service
 Daily UTC CSV files, session JSON, receiver log. 911 spectrum columns: 11 metadata fields and 300 values each for mean, population standard deviation and maximum linear relative power. Hann ENBW approximately 1.5 kHz. No audio or raw IQ storage.
 
 Asynchronous callbacks feed a bounded FIFO (32 blocks). Application drops are counted. Coverage is processed samples divided by nominal samples over callback boundary time; neither coverage nor drop counts establish absence of USB losses. UTC timestamps are host callback times. First block and incomplete final interval are discarded. Thermal readings are host temperatures. No automatic RFI rejection.
+
+The session JSON `center_hz` denotes the tuner center (49.850 MHz), not the nominal analysis center (49.550 MHz). The intentional 300 kHz offset keeps DC outside the analysis band. Bin centers are 49.400–49.699 MHz inclusive (300 bins). See [analysis metadata](../../analysis/metadata.json).
