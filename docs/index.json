@@ -1,0 +1,11 @@
+[
+  {
+    "date": "2026-12-17",
+    "start_utc": "2026-12-17T10:17:10.002356+00:00",
+    "end_utc": "2026-12-18T00:00:07.234825+00:00",
+    "observed_seconds": 49370.0,
+    "records": 4822,
+    "candidate_records": 4,
+    "source_utc_day_complete": false
+  }
+]

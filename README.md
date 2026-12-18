@@ -9,3 +9,6 @@ The project investigates the radio background near 49.550 MHz, including possibl
 - [Acquisition software](software/bro-radiometer/)
 - [Analysis software](software/bro-analyzer/)
 - [Analysis protocol](analysis/)
+
+- [Publication software](software/bro-publisher/)
+- [Observation site source](docs/)

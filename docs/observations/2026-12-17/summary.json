@@ -1,0 +1,50 @@
+{
+  "date": "2026-12-17",
+  "publisher_version": "1.0.0",
+  "analyzer_version": "1.0.0",
+  "input_id": "274b7e07d4477c5a75b82f2e220c11acc2f2dd94e584e6fa8cfccd0e99d16e61",
+  "start_utc": "2026-12-17T10:17:10.002356+00:00",
+  "end_utc": "2026-12-18T00:00:07.234825+00:00",
+  "observed_seconds": 49370.0,
+  "records": 4822,
+  "eligible_records": 4587,
+  "gaps": 0,
+  "dropped_blocks": 0,
+  "adc_rails": 0,
+  "candidate_records": 4,
+  "candidate_groups_post_warmup": 4,
+  "gain_db": [
+    20.7
+  ],
+  "daily_bytes": 96993,
+  "events": [
+    {
+      "start_utc": "2026-12-17T13:11:55.752970+00:00",
+      "end_utc": "2026-12-17T13:12:05.993033+00:00",
+      "records": 1,
+      "peak_excess_db": 13.45,
+      "bins_gt6db": 139,
+      "image": "event-131155.png",
+      "bytes": 54210
+    },
+    {
+      "start_utc": "2026-12-17T19:26:01.808687+00:00",
+      "end_utc": "2026-12-17T19:26:12.048447+00:00",
+      "records": 1,
+      "peak_excess_db": 23.53,
+      "bins_gt6db": 273,
+      "image": "event-192601.png",
+      "bytes": 55164
+    },
+    {
+      "start_utc": "2026-12-17T22:32:13.641210+00:00",
+      "end_utc": "2026-12-17T22:32:23.881237+00:00",
+      "records": 1,
+      "peak_excess_db": 18.37,
+      "bins_gt6db": 200,
+      "image": "event-223213.png",
+      "bytes": 38322
+    }
+  ],
+  "source_utc_day_complete": false
+}

@@ -1,0 +1,36 @@
+:root {
+  color-scheme: light;
+  --ink: #162d40;
+  --muted: #596973;
+  --rule: #dce3e8;
+  --accent: #14577d;
+  font: 16px/1.55 system-ui, -apple-system, sans-serif;
+  color: var(--ink);
+  background: #f9fafb;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.shell { width: min(1120px, calc(100% - 40px)); margin: 0 auto; }
+header { background: white; border-bottom: 1px solid var(--rule); }
+header .shell, .section-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+header .shell { padding: 18px 0; }
+a { color: var(--accent); text-underline-offset: 3px; }
+.wordmark { color: var(--ink); font-weight: 650; text-decoration: none; }
+.intro { padding: 44px 0 30px; border-bottom: 1px solid var(--rule); }
+h1 { font-size: clamp(29px, 4vw, 42px); letter-spacing: -.035em; line-height: 1.15; margin: 0 0 12px; }
+h2 { font-size: 22px; letter-spacing: -.015em; margin: 24px 0 12px; }
+p { margin: 8px 0; }
+.note, figcaption, #status { color: var(--muted); font-size: 14px; }
+select { color: var(--ink); padding: 8px 12px; border: 1px solid #aebcc6; border-radius: 4px; background: white; font: inherit; }
+label { font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(130px,1fr)); gap: 16px; padding: 20px 0; }
+.metric { border-top: 2px solid #8eabbc; padding-top: 9px; }
+.metric span { display: block; font-size: 13px; color: var(--muted); }
+.metric strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+figure { margin: 12px 0 32px; }
+figure img { width: 100%; height: auto; display: block; border: 1px solid var(--rule); background: white; border-radius: 3px; }
+figcaption { margin-top: 8px; }
+#events { display:grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,440px),1fr)); gap: 20px; }
+footer { margin-top: 44px !important; padding: 18px 0 36px; border-top: 1px solid var(--rule); display: flex; flex-wrap: wrap; gap: 22px; font-size: 14px; }
+:focus-visible { outline: 2px solid #14577d; outline-offset: 4px; }
+@media (max-width: 550px) { .shell {width:calc(100% - 28px)} header .shell, .section-head { align-items:flex-start; flex-direction:column; gap:5px; } .intro {padding:30px 0 24px} }

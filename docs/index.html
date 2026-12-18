@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Relative radio power observations from Bieniewiec, Poland.">
+  <title>Bieniewiec Radio Observatory</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="shell">
+      <a class="wordmark" href="./">Bieniewiec Radio Observatory</a>
+      <a href="https://github.com/miichalbe/bieniewiec-radio-observatory">Repository ↗</a>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="intro">
+      <h1>Radio observations</h1>
+      <p>Bieniewiec, Poland · 49.400–49.700 MHz</p>
+      <p class="note">Relative, uncalibrated power measurements. No astronomical origin has been established. All times are UTC.</p>
+    </section>
+    <section aria-labelledby="daily">
+      <div class="section-head">
+        <h2 id="daily">Daily observations</h2>
+        <label for="day">UTC date <select id="day" disabled><option>Loading…</option></select></label>
+      </div>
+      <p id="status" role="status">Loading observations…</p>
+      <div id="observation" hidden>
+        <div class="metrics" id="metrics"></div>
+        <figure>
+          <a id="daily-link"><img id="daily-image" alt="Daily background, dynamic spectrum, mean spectrum, periodicity and data quality plots"></a>
+          <figcaption>Click the plot for full resolution. The frequency mask is applied to background statistics, not to the full spectrum.</figcaption>
+        </figure>
+        <section aria-labelledby="events-title">
+          <h2 id="events-title">Candidate events</h2>
+          <p id="events-note" class="note"></p>
+          <div id="events"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+  <footer class="shell">
+    <a href="https://github.com/miichalbe/bieniewiec-radio-observatory/tree/main/analysis">Analysis protocol</a>
+    <a href="https://github.com/miichalbe/bieniewiec-radio-observatory/tree/main/equipment">Equipment</a>
+    <a href="https://github.com/miichalbe/bieniewiec-radio-observatory/tree/main/software">Software</a>
+  </footer>
+</body>
+</html>
