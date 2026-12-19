@@ -1,6 +1,6 @@
-# BRO Analyzer 1.0
+# BRO Analyzer 1.1
 
-Independent, read-only analysis of BRO Radiometer 1.1 daily CSV files. No SDR access, no changes to acquisition, no astronomical classification.
+Independent, read-only analysis of BRO Radiometer 1.1/1.2 daily CSV files. No SDR access, no changes to acquisition, no astronomical classification.
 
 ## Install
 
@@ -47,3 +47,20 @@ Obtain a full-resolution window from one or more archived days (select one revis
 ```
 
 All calculations are relative and uncalibrated. The five-minute aggregation and candidate threshold are analysis choices, not a demonstration of astronomical origin. No automatic scheduling or data upload is installed.
+
+## Analyzer 1.1 additions
+
+Supports Radiometer 1.1 and 1.2 sessions in the same daily spectrum CSV. Original 911 columns, archive schema and existing Publisher-compatible digest fields are retained. The `quality_ok` observation gate now also excludes explicitly labelled test modes; the separate `acquisition_quality_ok` field reports the original hardware/coverage gate.
+
+Additional observer context: local mean sidereal time (IAU 2006) and geometric solar altitude at the interval midpoint using Astropy and bundled IERS data; no network fetch. Default coordinates are rounded public Bieniewiec coordinates (52.02 N, 20.62 E, not a private station address). Override via `--latitude` and `--longitude` if needed. The location, method, libraries and IERS data version enter revision identity. Refresh the IERS package periodically and review warnings before interpreting the astronomical context. UTC remains authoritative.
+
+Additional outputs: optional source ADC diagnostics, noise-state flags, quiet-candidate Allan, exploratory persistent narrowband candidates, plus configuration/mode in background.csv. No astronomical classification, no measured false-alarm rate. Legacy configurations are unknown beyond session settings and are kept separate per session.
+
+Build a local multi-day profile explicitly after processing daily revisions (not part of the automatic publishing job):
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 nice -n 10 ionice -c 3 \
+  ~/.venvs/bro-analyzer/bin/python build_profile.py
+```
+
+This writes versioned `lst_profile.parquet`, `utc_profile.parquet` and a manifest under ~/BRO/profiles. Auto-selection chooses the longest available compatible revision per past UTC date and rejects ambiguous ties. Use `--digest` with explicit one-per-date paths if necessary. Incomplete past days remain marked by observed duration/coverage; active UTC days excluded. LST profiles are stratified by configuration, relative noise state, solar class and hourly periodic flag. Quantiles are computed from the original full-cadence background samples, not averaged daily percentiles; day-median IQR is descriptive variability, not statistical confidence. No mixing gains or unsupported hardware configurations.

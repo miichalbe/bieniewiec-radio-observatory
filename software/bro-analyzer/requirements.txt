@@ -1,2 +1,5 @@
 numpy==2.3.5
 pyarrow==23.0.1
+astropy==7.2.0
+pyerfa==2.0.1.5
+astropy-iers-data==0.2026.12.14.0.39.43

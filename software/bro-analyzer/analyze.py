@@ -19,7 +19,10 @@ import pyarrow as pa
 import pyarrow.csv as acsv
 import pyarrow.parquet as pq
 
-VERSION = "1.0.0"
+from astronomy import astronomy, context_metadata, LATITUDE, LONGITUDE
+from diagnostics import noise_states, narrowband, STATE_METHOD, NARROW_METHOD
+
+VERSION = "1.1.0"
 ARCHIVE_SCHEMA = "bro.spectrum/1"
 DIGEST_SCHEMA = "bro.digest/1"
 UTC = dt.timezone.utc
@@ -42,6 +45,51 @@ TYPES.update(start_utc=TS, end_utc=TS, session=pa.string(),
 TYPES.update({n: pa.float64() for n in HEADER[11:]})
 TELEMETRY_HEADER = ["utc", "session", "thermal_zones_c", "load_1m", "ntp_sync"]
 EVENT_HEADER = ["utc", "event", "details"]
+ADC_HEADER = ["start_utc", "end_utc", "session", "config_id", "mode", "iq_samples",
+              "i_dc_codes", "q_dc_codes", "i_rms_codes", "q_rms_codes",
+              "i_std_codes", "q_std_codes", "i_peak_codes", "q_peak_codes"]
+
+
+def session_config(meta):
+    if meta["version"] == "1.2.0":
+        cfg = meta["config"]
+        config_id = sha(json.dumps(cfg, sort_keys=True, separators=(",", ":")).encode())
+        if (meta["config_id"] != config_id or cfg["gain_db"] != meta["gain_db"]
+                or cfg["tuner_center_hz"] != meta["center_hz"]
+                or cfg["sample_rate"] != meta["sample_rate"]
+                or cfg["frequencies_hz"] != meta["frequencies_hz"]
+                or cfg["fft"] != meta["fft"]
+                or cfg["acquisition_version"] != meta["version"]
+                or meta["mode"] not in ("observation", "gain_test", "hardware_test")
+                or meta["adc_schema"] != "bro.adc/1"):
+            raise ValueError("Invalid 1.2 session configuration")
+        return config_id, meta["mode"], cfg["hardware_config"] != "unspecified"
+    # Historical setup changes cannot be reconstructed from 1.1 session JSON.
+    # Do not silently combine distinct legacy sessions.
+    return "legacy-" + meta["session"], "observation", False
+
+
+def adc_matches(raw, starts, ends, sessions, samples, config, modes, partial):
+    """Align optional sidecar rows by exact interval/session. Missing diagnostics stay missing."""
+    matched = np.zeros(len(starts), bool)
+    if raw is None:
+        return matched
+    lookup = {(int(t), s): i for i,(t,s) in enumerate(zip(starts,sessions))}
+    for row in csv_rows(raw, ADC_HEADER):
+        start = round(parsed_time(row[0]).timestamp()*US)
+        end = round(parsed_time(row[1]).timestamp()*US)
+        i = lookup.get((start,row[2]))
+        if i is None and partial and start > starts[-1]:
+            continue  # active sidecar may grow after the spectrum snapshot
+        if i is None or matched[i] or (end, row[3], row[4], int(row[5])) != (
+                ends[i], config[i], modes[i], samples[i]):
+            raise ValueError("Unmatched, duplicate or inconsistent ADC diagnostics")
+        vals = np.array(row[6:], dtype=float)
+        if not (np.all(np.isfinite(vals)) and np.all(np.abs(vals) <= 127.50001)
+                and np.all(vals[2:] >= 0)):
+            raise ValueError("Invalid ADC diagnostics")
+        matched[i] = True
+    return matched
 
 
 def sha(data):
@@ -224,9 +272,10 @@ def collect_inputs(root, day, partial):
                 or meta["fft"] != 2048 or meta["sample_rate"] != 2_048_000
                 or meta["center_hz"] != 49_850_000
                 or meta["units"] != "relative linear power per FFT bin"
-                or meta["version"] != "1.1.0"):
+                or meta["version"] not in ("1.1.0", "1.2.0")):
             raise ValueError(f"Unsupported receiver configuration: {session}")
         parsed_time(meta["started_utc"])
+        session_config(meta)
         sessions[session] = (meta, raw)
     sources = {"spectrum/" + filename: sha(data)}
     sources.update({f"sessions/{s}.json": sha(raw) for s, (_, raw) in sessions.items()})
@@ -238,6 +287,12 @@ def collect_inputs(root, day, partial):
         csv_rows(raw, TELEMETRY_HEADER)
         aux["telemetry.csv"] = raw
         sources["telemetry/" + filename] = sha(raw)
+    adc = root / "adc" / filename
+    if adc.exists():
+        raw = read_prefix(adc, partial)
+        csv_rows(raw, ADC_HEADER)
+        aux["adc.csv"] = raw
+        sources["adc/" + filename] = sha(raw)
     events = root / "events.csv"
     if events.exists():
         raw = read_prefix(events, True)
@@ -252,9 +307,10 @@ def collect_inputs(root, day, partial):
     return table, sessions, sources, aux, len(data)
 
 
-def analyze_day(root, output, day, partial=False):
+def analyze_day(root, output, day, partial=False, latitude=LATITUDE, longitude=LONGITUDE):
     table, session_meta, sources, aux, source_size = collect_inputs(root, day, partial)
-    identity = sha(json.dumps([VERSION, ARCHIVE_SCHEMA, DIGEST_SCHEMA, sources],
+    astro_meta = context_metadata(latitude, longitude)
+    identity = sha(json.dumps([VERSION, ARCHIVE_SCHEMA, DIGEST_SCHEMA, astro_meta, sources],
                               sort_keys=True).encode())
     target = output / str(day) / identity[:20]
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -292,6 +348,15 @@ def analyze_day(root, output, day, partial=False):
     quality = ((coverage >= .99) & (coverage <= 1.01) & (rails == 0) &
                (drops == 0) & (samples == weights * 2048) &
                (np.abs(coverage - samples/(elapsed*2_048_000)) < 2e-6))
+    info = {session: session_config(meta) for session, (meta, _) in session_meta.items()}
+    config = np.array([info[s][0] for s in sessions])
+    modes = np.array([info[s][1] for s in sessions])
+    config_known = np.array([info[s][2] for s in sessions])
+    adc_ok = adc_matches(aux.get("adc.csv"), starts, ends, sessions, samples, config, modes, partial)
+    # Preserve the legacy Publisher contract: quality_ok is the pre-warmup
+    # observation eligibility gate. Report physical acquisition quality separately.
+    acquisition_quality = quality.copy()
+    quality &= modes == "observation"
     warmup = np.zeros(len(starts), dtype=bool)
     for session, (meta, _) in session_meta.items():
         began = parsed_time(meta["started_utc"]).timestamp() * US
@@ -312,6 +377,12 @@ def analyze_day(root, output, day, partial=False):
         peak_excess[same] = excess.max(axis=1)
         peak_hz[same] = FREQ[MASK][excess.argmax(axis=1)]
     candidates = quality & np.isfinite(peak_excess) & (peak_count >= 30)
+    lst, sun, astro_warnings = astronomy(starts, ends, latitude, longitude)
+    period_rows = list(periodicity(starts, sessions, background, eligible))
+    states, tone, state_rows = noise_states(starts, sessions, background, eligible,
+                                            candidates, period_rows, groups, parsed_time)
+    narrow = list(narrowband(starts, ends, sessions, means, background, eligible,
+                             candidates, FREQ, MASK))
 
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".stage-") as temp:
         stage = Path(temp) / "result"
@@ -326,12 +397,17 @@ def analyze_day(root, output, day, partial=False):
             (digest / "sessions" / f"{session}.json").write_bytes(raw)
         fields = ["start_utc", "end_utc", "session", "background_db_rel",
                   "quality_ok", "warmup", "coverage_ratio", "adc_rail_count",
-                  "dropped_blocks", "queue_depth", "peak_bins_gt6db", "peak_excess_db"]
+                  "dropped_blocks", "queue_depth", "peak_bins_gt6db", "peak_excess_db",
+                  "config_id", "config_known", "mode", "acquisition_quality_ok", "eligible",
+                  "adc_diagnostics_available", "lst_hours", "sun_altitude_deg",
+                  "noise_state", "periodic_hour_flag"]
         write_csv(digest / "background.csv", fields,
                   ([timestamp(starts[i]), timestamp(ends[i]), sessions[i], background[i],
                     int(quality[i]), int(warmup[i]), coverage[i], rails[i], drops[i],
                     queue[i], peak_count[i] if np.isfinite(peak_excess[i]) else "",
-                    peak_excess[i] if np.isfinite(peak_excess[i]) else ""]
+                    peak_excess[i] if np.isfinite(peak_excess[i]) else "",
+                    config[i], int(config_known[i]), modes[i], int(acquisition_quality[i]), int(eligible[i]),
+                    int(adc_ok[i]), f"{lst[i]:.8f}", f"{sun[i]:.6f}", states[i], tone[i]]
                    for i in range(len(starts))))
         rows = []
         for bucket, session, indices in groups(starts, sessions, 900):
@@ -365,10 +441,24 @@ def analyze_day(root, output, day, partial=False):
         write_csv(digest / "periodicity.csv",
                   ["window_start_utc", "session", "rank", "records", "period_s",
                    "amplitude_pp_db", "partial_r2"],
-                  periodicity(starts, sessions, background, eligible))
+                  period_rows)
         write_csv(digest / "allan.csv", ["session", "tau_nominal_s", "pairs", "deviation_db"],
                   ([session, *row] for session in session_meta
                    for row in allan(ends, sessions, background, eligible & (sessions == session), starts)))
+        write_csv(digest / "noise_states.csv",
+                  ["window_start_utc", "session", "records", "eligible", "noise_state",
+                   "periodic_hour_flag", "session_p20_db_rel"],
+                  ([timestamp(bucket), *row] for bucket, *row in state_rows))
+        write_csv(digest / "allan_quiet.csv",
+                  ["session", "tau_nominal_s", "pairs", "deviation_db"],
+                  ([session, *row] for session in session_meta
+                   for row in allan(ends, sessions, background,
+                       eligible & (states == "quiet_candidate") & (sessions == session), starts)))
+        write_csv(digest / "narrowband.csv",
+                  ["start_utc", "end_utc", "session", "config_id", "first_hz", "last_hz",
+                   "peak_hz", "shape_excess_db"],
+                  ([timestamp(starts[i]), timestamp(ends[i]), sessions[i], config[i], lo, hi, peak, ex]
+                   for i, lo, hi, peak, ex in narrow))
         write_csv(digest / "anomalies.csv",
                   ["start_utc", "end_utc", "session", "warmup", "bins_gt6db",
                    "max_excess_db", "peak_hz"],
@@ -387,6 +477,14 @@ def analyze_day(root, output, day, partial=False):
             "analyzer_version": VERSION, "archive_schema": ARCHIVE_SCHEMA,
             "digest_schema": DIGEST_SCHEMA, "date_utc": str(day), "input_id": identity,
             "numpy_version": np.__version__, "pyarrow_version": pa.__version__,
+            "astronomy": astro_meta, "astronomy_warnings": astro_warnings,
+            "noise_state_method": STATE_METHOD, "narrowband_method": NARROW_METHOD,
+            "narrowband_candidate_intervals": len(set(i for i, *_ in narrow)),
+            "narrowband_candidate_groups": len(narrow),
+            "acquisition_quality_ok_records": int(acquisition_quality.sum()),
+            "test_mode_records": int(np.count_nonzero(modes != "observation")),
+            "adc_diagnostics_records": int(adc_ok.sum()),
+            "noise_state_counts": {str(v): int(np.count_nonzero(states == v)) for v in set(states)},
             "source_sha256": sources, "source_csv_bytes": source_size,
             "archive_parquet_bytes": (stage / "spectrum.parquet").stat().st_size,
             "source_start_utc": timestamp(starts[0]), "source_end_utc": timestamp(ends[-1]),
@@ -405,6 +503,8 @@ def analyze_day(root, output, day, partial=False):
                                          if eligible.any() and len(session_meta) == 1 else None),
             "session_statistics": {session: {
                 "gain_db": float(meta["gain_db"]),
+                "config_id": info[session][0], "mode": info[session][1],
+                "config_known": info[session][2], "acquisition_version": meta["version"],
                 "records": int((sessions == session).sum()),
                 "eligible_records": int((eligible & (sessions == session)).sum()),
                 "background_median_db_rel": (float(np.median(background[eligible & (sessions == session)]))
@@ -414,7 +514,11 @@ def analyze_day(root, output, day, partial=False):
             "anomaly_definition": "same-session daily median max reference; >6 dB in >=30 unmasked bins; unclassified",
             "notes": ["Relative uncalibrated power, not dBm.",
                       "UTC day uses row start; prior-day cross-midnight records are not included. Coverage counters do not prove absence of USB loss.",
-                      "Only quality-ok, post-warmup records in envelope, 5-min spectra, period fits and Allan.",
+                      "Only quality-ok, post-warmup observation-mode records in envelope, 5-min spectra, period fits and Allan.",
+                      "quality_ok includes observation mode; acquisition_quality_ok is the hardware/coverage gate.",
+                      "Noise state and narrowband thresholds are exploratory, not proof of RFI or astronomical origin.",
+                      "Legacy configuration IDs isolate sessions; unknown hardware states are not inferred.",
+                      "Missing ADC sidecar is reported, not reconstructed.",
                       "NTP and events are retained separately; unknown NTP is not proof of clock error.",
                       "Anomaly references vary by daily session; not a calibrated detector.",
                       "Candidate records are not IQ or proof of simultaneous maxima or astronomical origin."]
@@ -432,7 +536,7 @@ def analyze_day(root, output, day, partial=False):
         files = [p for p in stage.rglob("*") if p.is_file()]
         manifest = {"input_id": identity, "analyzer_version": VERSION,
                     "archive_schema": ARCHIVE_SCHEMA, "digest_schema": DIGEST_SCHEMA,
-                    "source_sha256": sources,
+                    "source_sha256": sources, "astronomy": astro_meta,
                     "output_sha256": {p.relative_to(stage).as_posix(): sha(p.read_bytes()) for p in files}}
         write_json(stage / "manifest.json", manifest)
         stage.rename(target)
@@ -445,6 +549,8 @@ def main():
     parser.add_argument("--output-dir", type=Path, default=Path.home() / "BRO/analysis")
     parser.add_argument("--date", default="yesterday", help="YYYY-MM-DD, yesterday, today, or all")
     parser.add_argument("--partial", action="store_true", help="Allow a snapshot of the active UTC day")
+    parser.add_argument("--latitude", type=float, default=LATITUDE, help="Station latitude (default rounded village)")
+    parser.add_argument("--longitude", type=float, default=LONGITUDE, help="Station longitude (default rounded village)")
     args = parser.parse_args()
     today = dt.datetime.now(UTC).date()
     root, output = args.data_dir.expanduser().resolve(), args.output_dir.expanduser().resolve()
@@ -467,7 +573,7 @@ def main():
     with (output / ".analyzer.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         for day in days:
-            target = analyze_day(root, output, day, partial=args.partial)
+            target = analyze_day(root, output, day, partial=args.partial, latitude=args.latitude, longitude=args.longitude)
             print(f"{day}: {target / f'BRO_{day}_digest.zip'}")
 
 

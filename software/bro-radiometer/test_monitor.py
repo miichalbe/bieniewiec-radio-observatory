@@ -26,6 +26,22 @@ class SpectrumTests(unittest.TestCase):
         mean,std,peak=np.split(a.values(),3)
         np.testing.assert_allclose(mean,2); np.testing.assert_allclose(std,np.sqrt(2)); np.testing.assert_allclose(peak,4)
         self.assertEqual((a.count,a.rails),(3,5))
+    def test_adc_moments(self):
+        raw = np.tile(np.array([[120, 130], [140, 150]], dtype=np.uint8),
+                      (m.BLOCK//2, 1))
+        p, rails, moments = m.spectra(raw.tobytes(), diagnostics=True)
+        a = m.ADCSummary()
+        a.add(moments, m.BLOCK); a.add(moments, m.BLOCK)
+        x = raw.astype(float)-127.5
+        np.testing.assert_allclose(a.values(), np.r_[x.mean(0), np.sqrt((x*x).mean(0)),
+                                                x.std(0), np.abs(x).max(0)], rtol=1e-8)
+        self.assertEqual(a.samples, m.BLOCK*2)
+        self.assertEqual(rails, 0)
+    def test_gain_and_config(self):
+        self.assertEqual(m.supported_gain(28.0, [20.7,28.0,36.4]), 28.0)
+        with self.assertRaises(ValueError): m.supported_gain(29, [20.7,28.0,36.4])
+        self.assertEqual(m.config_id({'gain':28,'power':'ups'}), m.config_id({'power':'ups','gain':28}))
+        self.assertNotEqual(m.config_id({'gain':28}), m.config_id({'gain':20.7}))
     def test_queue(self):
         r=m.AsyncIQ(None); raw=bytearray(b'abc'); r.callback(raw); raw[0]=0
         self.assertEqual(r.queue.get_nowait()[0],b'abc')

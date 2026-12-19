@@ -12,23 +12,28 @@ Recorded 2026-12-18; updated 2026-12-19. These are deferred tasks and untested p
 - [ ] **Local coupling:** if warranted, compare cable routing, common-mode chokes or receiver/computer separation, one change at a time. Do not attach an unverified external earth wire to the receiver.
 - [ ] **Receiver temperature:** consider an independent temperature sensor near the receiver; CPU temperature is not a substitute. Check any added electronics for interference.
 
-## Acquisition software (proposed Radiometer 1.2)
+## Acquisition software (Radiometer 1.2)
 
-- [ ] **Configurable gain:** add an optional CLI argument (e.g. `--gain-db 28.0`), defaulting to 20.7 dB. Validate supported tuner gains and record the actual gain in session metadata. Keep AGC disabled and gain fixed during each session.
-- [ ] **Configuration and mode:** record a stable `config_id` and observation/test mode, distinct from session ID, with actual RF, antenna, USB and power configuration. Add machine-readable UTC event types for gain, hardware, software, power and mode changes. Flag intervals spanning changes; exclude tests from scientific background statistics.
-- [ ] **ADC diagnostics:** record I/Q RMS, DC offsets and utilisation statistics alongside rail counts without continuous IQ storage. Keep the existing spectral statistics.
-- [ ] **Versioned transition:** preserve all earlier CSV and Parquet data. Handle old and new schemas explicitly; do not append incompatible headers to the same daily file. Test on offline/synthetic input and distinguish unknown historical metadata from known values.
+Implemented in repository 2026-12-19; hardware deployment/verification pending.
+
+- [x] **Configurable gain:** add an optional CLI argument (e.g. `--gain-db 28.0`), defaulting to 20.7 dB. Validate supported tuner gains and record the actual gain in session metadata. Keep AGC disabled and gain fixed during each session.
+- [x] **Configuration and mode:** record a stable `config_id` and observation/test mode, distinct from session ID, with actual RF, antenna, USB and power configuration. Add machine-readable UTC event types for gain, hardware, software, power and mode changes. Flag intervals spanning changes; exclude tests from scientific background statistics.
+- [x] **ADC diagnostics:** record I/Q RMS, DC offsets and utilisation statistics alongside rail counts without continuous IQ storage. Keep the existing spectral statistics.
+- [x] **Versioned transition:** preserve all earlier CSV and Parquet data. Handle old and new schemas explicitly; do not append incompatible headers to the same daily file. Test on offline/synthetic input and distinguish unknown historical metadata from known values.
 - [ ] **Time telemetry:** consider recording `chronyc tracking` offset and synchronization quality at a low rate if useful; retain NTP. Millisecond clock offset is not presently a limiting factor for the 10.24 s measurements.
 - [ ] **Periodic modulation:** investigate the drifting ~121–125 s component and association with `systemd-timedated`; consider less intrusive status polling. Cause remains unconfirmed.
 
-## Analysis (proposed Analyzer 1.1)
+## Analysis (Analyzer 1.1)
 
-- [ ] **Astronomical context:** derive local sidereal time (LST) and solar altitude from UTC and station location in the analysis stage; version the calculation. Use solar altitude as a selection variable, not a mandatory darkness filter.
-- [ ] **Noise-state segmentation:** flag quiet, elevated, impulsive and periodic-modulation states in five-minute windows using documented, testable criteria. Retain all data, state confidence and unknown states; compare P10/P20 and median without assuming quiet data are astronomical.
-- [ ] **Multi-day sidereal profile:** accumulate a versioned `lst_profile.parquet` by LST, configuration and noise state, with counts, independent observation days, coverage, P10/median/P90 and uncertainty. Compare sidereal vs solar/UTC repetition, accounting for changes in sampling and configuration; do not merge daily percentiles by simple averaging. Reprocess historical records when possible.
-- [ ] **Allan deviation:** compare whole-day and quiet-state results for contiguous eligible runs, with pair counts.
-- [ ] **Transient analysis:** retain broadband candidates and add a separate narrowband (1–5 bins) detector with interference masks, persistence/drift checks and false-alarm control. Compare candidate bursts with independent solar observations. Consider triggered IQ only if needed; full historical IQ is not available. No astronomical classification assumed.
-- [ ] **Reporting:** evaluate multi-day/weekly summaries in addition to the daily digest. Keep raw spectral archives local and preserve reproducible source/version metadata.
+Implemented and tested offline 2026-12-19; H20 deployment pending. Multi-day profile is a separate local command, not a scheduled publication.
+
+- [x] **Astronomical context:** derive local sidereal time (LST) and solar altitude from UTC and station location in the analysis stage; version the calculation. Use solar altitude as a selection variable, not a mandatory darkness filter.
+- [x] **Noise-state segmentation (exploratory flags):** flag quiet, elevated, impulsive and periodic-modulation states in five-minute windows using documented, testable criteria. Retain all data, state confidence and unknown states; compare P10/P20 and median without assuming quiet data are astronomical.
+- [x] **Multi-day sidereal profile:** accumulate a versioned `lst_profile.parquet` by LST, configuration and noise state, with counts, independent observation days, coverage, P10/median/P90 and uncertainty. Compare sidereal vs solar/UTC repetition, accounting for changes in sampling and configuration; do not merge daily percentiles by simple averaging. Reprocess historical records when possible.
+- [x] **Allan deviation:** compare whole-day and quiet-state results for contiguous eligible runs, with pair counts.
+- [x] **Exploratory narrowband detector:** separate 1–5-bin candidates using a same-session spectral reference, masks and adjacent-record recurrence. No calibrated false-alarm probability.
+- [ ] **Transient follow-up:** validate thresholds and false-alarm rates; compare candidate bursts with independent solar observations. Consider triggered IQ only if needed; full historical IQ is not available. No astronomical classification assumed.
+- [ ] **Reporting:** evaluate publication of multi-day/weekly summaries in addition to the daily digest. Keep raw spectral archives local and preserve reproducible source/version metadata.
 
 ## Publication and data access
 

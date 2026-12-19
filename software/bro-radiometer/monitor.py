@@ -4,6 +4,7 @@ import argparse
 import csv
 import datetime as dt
 import fcntl
+import hashlib
 import json
 import logging
 import os
@@ -17,7 +18,7 @@ import threading
 
 import numpy as np
 
-VERSION = '1.1.0'
+VERSION = '1.2.0'
 CENTER = 49_850_000
 RATE = 2_048_000
 FFT = 2048
@@ -42,7 +43,7 @@ def stop(*_):
     STOP = True
 
 
-def spectra(raw):
+def spectra(raw, diagnostics=False):
     """Convert unsigned interleaved IQ to window-normalized relative power."""
     u = np.frombuffer(raw, dtype=np.uint8)
     if u.size != 2 * BLOCK:
@@ -52,6 +53,17 @@ def spectra(raw):
     z = x[::2] + 1j * x[1::2]
     f = np.fft.fft(z.reshape(-1, FFT) * WINDOW, axis=1)
     p = np.abs(f[:, OFFSETS % FFT]) ** 2 / NORM
+    if diagnostics:
+        # x uses ADC codes centered on 127.5 and divided by 128.
+        # Summarize all IQ samples, not only the retained 300 kHz.
+        # Separate strided reductions avoid slow axis-0 matrix reductions.
+        # Squares of these binary-scaled 8-bit values are exactly representable in float32.
+        i, q = x[::2], x[1::2]
+        moments = (np.array([i.sum(dtype=np.float64), q.sum(dtype=np.float64)]),
+                   np.array([(i*i).sum(dtype=np.float64), (q*q).sum(dtype=np.float64)]),
+                   np.array([max(abs(i.min()), abs(i.max())),
+                             max(abs(q.min()), abs(q.max()))]))
+        return p, int(clipped), moments
     return p, int(clipped)
 
 
@@ -141,6 +153,50 @@ class AsyncIQ:
             os._exit(1)
 
 
+ADC_HEADER = ['start_utc', 'end_utc', 'session', 'config_id', 'mode', 'iq_samples',
+              'i_dc_codes', 'q_dc_codes', 'i_rms_codes', 'q_rms_codes',
+              'i_std_codes', 'q_std_codes', 'i_peak_codes', 'q_peak_codes']
+
+
+def event(path, kind, details):
+    with path.open('a', newline='', encoding='utf-8') as f:
+        csv.writer(f).writerow([utc_now().isoformat(), kind,
+                                json.dumps(details, separators=(',', ':'))])
+
+
+def config_id(config):
+    return hashlib.sha256(json.dumps(config, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def supported_gain(requested, gains):
+    matches = [float(g) for g in gains if abs(float(g) - requested) < 0.05]
+    if len(matches) != 1:
+        raise ValueError(f'Unsupported gain {requested}; available: {gains}')
+    return matches[0]
+
+
+class ADCSummary:
+    def __init__(self):
+        self.sum = np.zeros(2)
+        self.squares = np.zeros(2)
+        self.peak = np.zeros(2)
+        self.samples = 0
+
+    def add(self, moments, samples):
+        total, squares, peak = moments
+        self.sum += total
+        self.squares += squares
+        self.peak = np.maximum(self.peak, peak)
+        self.samples += samples
+
+    def values(self):
+        mean = self.sum / self.samples
+        square = self.squares / self.samples
+        # RMS about midscale, std about the measured mean, all in raw ADC codes.
+        return 128 * np.r_[mean, np.sqrt(square),
+                           np.sqrt(np.maximum(square - mean**2, 0)), self.peak]
+
+
 class Accumulator:
     def __init__(self):
         self.total = np.zeros(len(FREQ))
@@ -161,16 +217,18 @@ class Accumulator:
         return np.concatenate((mean, std, self.maximum))
 
 
-def observe(root, sdr, session):
+def observe(root, sdr, session, metadata):
     header = ['start_utc', 'end_utc', 'session', 'elapsed_s', 'fft_count',
               'iq_samples', 'adc_rail_count', 'coverage_ratio', 'dropped_blocks',
               'dropped_blocks_total', 'queue_depth']
     for stat in ('mean', 'std', 'max'):
         header += [f'{stat}_{f}_rel' for f in FREQ]
     data = DailyCSV(root / 'spectrum', header)
+    adc = DailyCSV(root / 'adc', ADC_HEADER)
     health = DailyCSV(root / 'telemetry', ['utc', 'session', 'thermal_zones_c', 'load_1m', 'ntp_sync'])
     reader = AsyncIQ(sdr)
     acc = Accumulator()
+    adc_acc = ADCSummary()
     last_health = -float('inf')
     start = tick = None
     previous_drops = 0
@@ -187,8 +245,9 @@ def observe(root, sdr, session):
                 # First callback establishes a boundary; discard its samples.
                 start, tick, previous_drops = end, now, drops
                 continue
-            p, clipped = spectra(raw)
+            p, clipped, moments = spectra(raw, diagnostics=True)
             acc.add(p, clipped)
+            adc_acc.add(moments, len(p)*FFT)
             elapsed = now - tick
             if elapsed >= INTERVAL:
                 samples = acc.count * FFT
@@ -197,22 +256,34 @@ def observe(root, sdr, session):
                                   f'{samples / (RATE * elapsed):.6f}',
                                   drops - previous_drops, drops, reader.queue.qsize()] +
                            [f'{v:.8e}' for v in acc.values()])
+                # Spectrum is authoritative. A crash between writes may leave missing ADC metadata.
+                adc.write(start, [start.isoformat(), end.isoformat(), session,
+                                  metadata['config_id'], metadata['mode'], samples] +
+                          [f'{v:.8e}' for v in adc_acc.values()])
                 if now - last_health >= 60:
                     health.write(end, [end.isoformat(), session, *telemetry()])
                     last_health = now
                 acc = Accumulator()
+                adc_acc = ADCSummary()
                 start, tick, previous_drops = end, now, drops
     finally:
         reader.close()
         logging.info('Session %s application dropped blocks: %d', session, reader.dropped)
-        data.close(); health.close()
+        data.close(); adc.close(); health.close()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-dir', type=Path, default=Path.home() / 'BRO/monitoring')
     parser.add_argument('--device-index', type=int, default=0)
+    parser.add_argument('--gain-db', type=float, default=GAIN, help='Fixed supported tuner gain (dB)')
+    parser.add_argument('--mode', choices=('observation', 'gain_test', 'hardware_test'), default='observation')
+    parser.add_argument('--hardware-config', default='unspecified', help='Stable label for antenna, USB and power configuration; change with hardware')
+    parser.add_argument('--antenna', default='approx. 17 m outdoor wire, E-W, approx. 3 m AGL',
+                        help='Actual antenna description; update when changed')
     args = parser.parse_args()
+    if not np.isfinite(args.gain_db) or not args.hardware_config.strip():
+        parser.error('Invalid gain or hardware configuration label')
     from rtlsdr import RtlSdr
     root = args.data_dir.expanduser(); root.mkdir(parents=True, exist_ok=True)
     logging.Formatter.converter = time.gmtime
@@ -228,12 +299,17 @@ def main():
         events.write_text('utc,event,details\n')
     while not STOP:
         sdr = None
+        session_started = False
         session = uuid.uuid4().hex
         try:
             sdr = RtlSdr(device_index=args.device_index)
             sdr.sample_rate = RATE
             sdr.center_freq = CENTER
-            sdr.gain = GAIN
+            try:
+                selected_gain = supported_gain(args.gain_db, sdr.valid_gains_db)
+            except ValueError as exc:
+                parser.error(str(exc))
+            sdr.gain = selected_gain
             sdr.set_agc_mode(False)
             if hasattr(sdr, "set_direct_sampling"):
                 sdr.set_direct_sampling(0)
@@ -247,20 +323,33 @@ def main():
                             fft=FFT, window='symmetric Hann', interval_s=INTERVAL,
                             frequencies_hz=FREQ.tolist(), units='relative linear power per FFT bin',
                             read_mode='async FIFO', queue_capacity_blocks=QUEUE_SIZE,
-                            antenna='approx. 17 m outdoor wire, E-W, approx. 3 m AGL',
+                            antenna=args.antenna,
                             site='Bieniewiec, Poland', numpy_version=np.__version__,
                             calibration='none', audio=False)
-            if metadata['center_hz'] != CENTER or metadata['sample_rate'] != RATE or abs(metadata['gain_db'] - GAIN) > 0.05:
+            config = dict(acquisition_version=VERSION, hardware_config=args.hardware_config, antenna=args.antenna,
+                          tuner_center_hz=metadata['center_hz'], analysis_center_hz=49_550_000,
+                          sample_rate=metadata['sample_rate'], gain_db=metadata['gain_db'],
+                          fft=FFT, window=metadata['window'], agc=False, direct_sampling=False,
+                          bias_tee=False, frequencies_hz=FREQ.tolist(),
+                          device_index=args.device_index)
+            metadata.update(config=config, config_id=config_id(config), mode=args.mode,
+                            analysis_center_hz=49_550_000, adc_schema='bro.adc/1')
+            if metadata['center_hz'] != CENTER or metadata['sample_rate'] != RATE or abs(metadata['gain_db'] - selected_gain) > 0.05:
                 raise RuntimeError(f'Unexpected receiver settings: {metadata}')
             (root / 'sessions' / f'{session}.json').write_text(json.dumps(metadata, indent=2) + '\n')
+            event(events, 'session_start', dict(session=session, config_id=metadata['config_id'],
+                                                gain_db=metadata['gain_db'], mode=metadata['mode']))
+            session_started = True
             logging.info('Session %s started', session)
             # Discard initial buffered samples; no claim of thermal stabilization.
-            observe(root, sdr, session)
+            observe(root, sdr, session, metadata)
         except Exception:
             logging.exception('Session %s failed; retry in 10 seconds', session)
         finally:
             if sdr is not None:
                 sdr.close()
+            if session_started:
+                event(events, 'session_end', dict(session=session, config_id=metadata['config_id']))
             logging.info('Session %s ended', session)
         for _ in range(10):
             if STOP:
