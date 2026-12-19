@@ -1,4 +1,4 @@
-# Analysis
+# Methodology
 
 Continuous monitoring began on 2026-12-17 at 10:17:10 UTC. Keep the acquisition configuration unchanged for at least 72 hours; inspect snapshots without stopping acquisition.
 

@@ -1,4 +1,4 @@
-# Open ideas
+# Roadmap
 
 Recorded 2026-12-18; updated 2026-12-19. These are deferred tasks and untested possibilities, not commitments or findings. Preserve the initial 72-hour observation (2026-12-17 10:17:10 UTC to 2026-12-20 10:17:10 UTC) before changing the acquisition setup. Review all items after that period; document interventions in UTC, retain the baseline and change one variable at a time for controlled comparisons.
 
@@ -21,7 +21,7 @@ This maintenance intentionally combines power, software and gain changes. Treat 
 - [ ] **UPS:** move H20 and its receiver to UPS-backed power. Schedule a brief, graceful station shutdown after the initial observation, preferably around local noon. Record the power interruption, new session and power configuration; verify acquisition and timing after restart. The scheduled maintenance combines UPS and gain changes; subsequent controlled comparisons would be needed to isolate their effects.
 - [ ] **Gain sweep:** compare 20.7, 28.0 and 36.4 dB (available tuner steps). Check relative power, ADC utilisation, spectral artefacts and overload; retain a fixed gain within each observation. Do not equate higher indicated power with improved astronomical sensitivity, or splice different gains with a simple offset.
 - [ ] **Reference dipole:** compare the existing 17 m wire with a horizontal half-wave dipole for 49.550 MHz (initial arm length about 1.44 m each, with suitable feed and common-mode suppression). Antenna response is not yet characterised.
-- [ ] **Receiver spur:** test the suspected fs/8 feature near 49.594 MHz by changing sample rate or tuner center while preserving the analysis band. See [analysis protocol](../analysis/README.md).
+- [ ] **Receiver spur:** test the suspected fs/8 feature near 49.594 MHz by changing sample rate or tuner center while preserving the analysis band. See [analysis protocol](methodology.md).
 - [ ] **USB extension:** if a shielded 0.5–1.5 m USB data extension is available, compare direct connection with the extension using the same H20 port and unchanged RF settings. Perform around local noon (11:00 UTC in December); log the session boundary and allow for warm-up. No improvement assumed.
 - [ ] **Local coupling:** if warranted, compare cable routing, common-mode chokes or receiver/computer separation, one change at a time. Do not attach an unverified external earth wire to the receiver.
 - [ ] **Receiver temperature:** consider an independent temperature sensor near the receiver; CPU temperature is not a substitute. Check any added electronics for interference.
