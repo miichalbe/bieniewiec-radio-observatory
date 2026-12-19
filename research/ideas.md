@@ -1,10 +1,24 @@
 # Open ideas
 
-Recorded 2026-12-18; updated 2026-12-19. These are deferred tasks and untested possibilities, not commitments or findings. Preserve the initial 72-hour observation (2026-12-17 10:17:10 UTC to 2026-12-20 10:17:10 UTC) before changing the acquisition setup. Review all items after that period; document interventions in UTC, retain the baseline and change one variable at a time.
+Recorded 2026-12-18; updated 2026-12-19. These are deferred tasks and untested possibilities, not commitments or findings. Preserve the initial 72-hour observation (2026-12-17 10:17:10 UTC to 2026-12-20 10:17:10 UTC) before changing the acquisition setup. Review all items after that period; document interventions in UTC, retain the baseline and change one variable at a time for controlled comparisons.
+
+## Planned maintenance — 2026-12-20
+
+Target: 12:00 UTC (13:00 CET), after the initial 72-hour observation ends at 10:17:10 UTC and the daily analysis/publication scheduled for 11:00 UTC has finished. No acquisition changes are planned before this window.
+
+- [ ] Preserve the reference recordings and back up the installed software and service configuration.
+- [ ] Stop acquisition gracefully, temporarily prevent its automatic startup, and shut down H20.
+- [ ] Connect H20 to UPS-backed power and restart.
+- [ ] Install and test Radiometer 1.2 and Analyzer 1.1; retain the previous versions for rollback.
+- [ ] Resume continuous observation at a fixed gain of 28.0 dB (previously 20.7 dB), with AGC disabled, unchanged analysis band and updated hardware/configuration metadata. Restore automatic startup.
+- [ ] Verify the new session, ADC diagnostics, coverage, dropped blocks, clock synchronisation and compatibility with daily analysis/publication. Confirm the next scheduled cycle separately.
+- [ ] Record the interruption, restart, configuration and verification results in UTC; distinguish receiver warm-up from subsequent observations.
+
+This maintenance intentionally combines power, software and gain changes. Treat the subsequent observations as a new configuration, not as an isolated test of UPS or gain effects. No sensitivity improvement is assumed.
 
 ## Instrument and antenna
 
-- [ ] **UPS:** move H20 and its receiver to UPS-backed power. Schedule a brief, graceful station shutdown after the initial observation, preferably around local noon. Record the power interruption, new session and power configuration; verify acquisition and timing after restart. Compare background and possible UPS-related interference with the reference period before other hardware changes.
+- [ ] **UPS:** move H20 and its receiver to UPS-backed power. Schedule a brief, graceful station shutdown after the initial observation, preferably around local noon. Record the power interruption, new session and power configuration; verify acquisition and timing after restart. The scheduled maintenance combines UPS and gain changes; subsequent controlled comparisons would be needed to isolate their effects.
 - [ ] **Gain sweep:** compare 20.7, 28.0 and 36.4 dB (available tuner steps). Check relative power, ADC utilisation, spectral artefacts and overload; retain a fixed gain within each observation. Do not equate higher indicated power with improved astronomical sensitivity, or splice different gains with a simple offset.
 - [ ] **Reference dipole:** compare the existing 17 m wire with a horizontal half-wave dipole for 49.550 MHz (initial arm length about 1.44 m each, with suitable feed and common-mode suppression). Antenna response is not yet characterised.
 - [ ] **Receiver spur:** test the suspected fs/8 feature near 49.594 MHz by changing sample rate or tuner center while preserving the analysis band. See [analysis protocol](../analysis/README.md).
