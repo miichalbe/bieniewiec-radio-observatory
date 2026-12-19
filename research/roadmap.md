@@ -10,6 +10,7 @@ Target: 12:00 UTC (13:00 CET), after the initial 72-hour observation ends at 10:
 - [ ] Stop acquisition gracefully, temporarily prevent its automatic startup, and shut down H20.
 - [ ] Connect H20 to UPS-backed power and restart.
 - [ ] Install and test Radiometer 1.2 and Analyzer 1.1; retain the previous versions for rollback.
+- [ ] Prepare, test and deploy Publisher 1.1 in the same maintenance window. Add a lightweight, versioned public science digest to the daily publication; verify compatibility with Analyzer 1.0/1.1 and inspect the allowlisted output before publishing. Retain Publisher 1.0 for rollback. Do not upload private operational logs or full archives.
 - [ ] Resume continuous observation at a fixed gain of 28.0 dB (previously 20.7 dB), with AGC disabled, unchanged analysis band and updated hardware/configuration metadata. Restore automatic startup.
 - [ ] Verify the new session, ADC diagnostics, coverage, dropped blocks, clock synchronisation and compatibility with daily analysis/publication. Confirm the next scheduled cycle separately.
 - [ ] Record the interruption, restart, configuration and verification results in UTC; distinguish receiver warm-up from subsequent observations.
@@ -51,7 +52,8 @@ Implemented and tested offline 2026-12-19; H20 deployment pending. Multi-day pro
 
 ## Publication and data access
 
-- [ ] **Daily publication:** verify the first scheduled Analyzer/Publisher cycle on 2026-12-19, including the actual GitHub Pages update. Review the process after the baseline.
+- [x] **Daily publication:** published the 2026-12-18 UTC observation summary and plots on 2026-12-19; verified the new files in the repository. Review the process after the baseline.
+- [ ] **Publisher 1.1 — public science digest:** scheduled for the 2026-12-20 maintenance. Include the 10.24 s background series, five-minute numerical spectra, periodicity and stability statistics, candidate records, quality flags, available sidereal time and solar altitude, and versioned configuration/provenance metadata. Exclude free-text events, private telemetry, precise station coordinates and original CSV/Parquet archives. Preserve the authoritative local digest. Measure the actual payload size; aim for compact daily files and verify that the result can be retrieved and analysed independently. Historical missing fields must be explicit.
 - [ ] **Data access:** consider automated snapshots or remote storage/access (e.g. H20, Google Drive, OVH) if manual transfer becomes limiting. No storage architecture selected.
 
 ## Not planned
